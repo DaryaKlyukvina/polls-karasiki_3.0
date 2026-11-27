@@ -4,7 +4,7 @@ import uuid
 from django.core.files.base import ContentFile
 from django.core.files.storage import default_storage
 from django.db import IntegrityError, connection, transaction
-from django.db.models import Q
+from django.db.models import Count, Q
 from django.shortcuts import get_object_or_404
 from django.utils import timezone
 from drf_spectacular.utils import OpenApiParameter, OpenApiTypes, extend_schema
@@ -87,9 +87,9 @@ def poll_list(request, queryset):
         raise ValidationError({"sort": "Допустимо new или popular."})
     return page(
         request,
-        queryset.select_related("author").order_by(
-            "-responses_count" if sort == "popular" else "-created_at", "-pk"
-        ),
+        queryset.select_related("author")
+        .annotate(questions_total=Count("questions", distinct=True))
+        .order_by("-responses_count" if sort == "popular" else "-created_at", "-pk"),
         S.PollSummarySerializer,
     )
 
@@ -550,7 +550,13 @@ class ModerationReportsView(AuthenticatedView):
             if value not in {"new", "accepted", "rejected"}:
                 raise ValidationError({"status": "Неизвестный статус."})
             queryset = queryset.filter(status=value)
-        return page(request, queryset.order_by("-created_at", "-pk"), S.ReportSerializer)
+        return page(
+            request,
+            queryset.select_related("reporter", "poll__author", "comment__author", "comment__poll").order_by(
+                "-created_at", "-pk"
+            ),
+            S.ReportSerializer,
+        )
 
 
 class ReviewReportView(AuthenticatedView):

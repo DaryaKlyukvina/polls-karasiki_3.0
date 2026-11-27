@@ -84,8 +84,11 @@ def response_answers(response):
 
 def require_results(poll, request):
     check_poll_access(poll, request)
+    # Итоги завершённого опроса открыты всем, кому доступен сам опрос (ТЗ, п. 3.3.3).
     if poll.status == "draft" or (
-        poll.author_id != request.user.pk and not participant_response(poll, request)
+        poll.status == "active"
+        and poll.author_id != request.user.pk
+        and not participant_response(poll, request)
     ):
         raise PermissionDenied("Результаты доступны автору и участникам после голосования.")
 

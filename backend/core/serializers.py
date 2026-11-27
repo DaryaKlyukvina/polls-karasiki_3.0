@@ -204,8 +204,33 @@ def save_poll(validated, *, author=None, poll=None):
     return poll
 
 
+class TopOptionSerializer(serializers.Serializer):
+    text = serializers.CharField()
+    votes = serializers.IntegerField()
+    percent = serializers.FloatField()
+
+
 class PollSummarySerializer(serializers.ModelSerializer):
     author = PublicUserSerializer()
+    questions_count = serializers.SerializerMethodField()
+    top_option = serializers.SerializerMethodField()
+
+    def get_questions_count(self, obj) -> int:
+        value = getattr(obj, "questions_total", None)
+        return value if value is not None else obj.questions.count()
+
+    @extend_schema_field(TopOptionSerializer(allow_null=True))
+    def get_top_option(self, obj):
+        # Итог в карточке показывается только у завершённого опроса из одного вопроса.
+        if obj.status != "finished" or self.get_questions_count(obj) != 1:
+            return None
+        from .services import results
+
+        options = results(obj)["questions"][0]["options"]
+        if not options or obj.responses_count == 0:
+            return None
+        best = max(options, key=lambda o: (o["votes"], -o["id"]))
+        return {"text": best["text"], "votes": best["votes"], "percent": best["percent"]}
 
     class Meta:
         model = Poll
@@ -219,6 +244,8 @@ class PollSummarySerializer(serializers.ModelSerializer):
             "visibility",
             "author",
             "responses_count",
+            "questions_count",
+            "top_option",
             "created_at",
             "ends_at",
         ]
@@ -250,6 +277,8 @@ class PollDetailSerializer(PollSummarySerializer):
         return self._response(obj) is not None
 
     def get_results_available(self, obj) -> bool:
+        if obj.status == "finished":
+            return True
         return obj.status != "draft" and (
             obj.author_id == self.context["request"].user.pk or self._response(obj) is not None
         )
@@ -340,13 +369,41 @@ class ReportInputSerializer(StrictSerializer):
 
 
 class ReportSerializer(serializers.ModelSerializer):
+    reporter = PublicUserSerializer(read_only=True)
+    poll_slug = serializers.SerializerMethodField()
+    poll_title = serializers.SerializerMethodField()
+    comment_text = serializers.SerializerMethodField()
+    target_user = serializers.SerializerMethodField()
+
+    def _poll(self, obj):
+        return obj.poll if obj.poll_id else obj.comment.poll
+
+    def get_poll_slug(self, obj) -> str:
+        return self._poll(obj).slug
+
+    def get_poll_title(self, obj) -> str:
+        return self._poll(obj).title
+
+    def get_comment_text(self, obj) -> str | None:
+        return obj.comment.text if obj.comment_id else None
+
+    @extend_schema_field(PublicUserSerializer)
+    def get_target_user(self, obj):
+        author = obj.comment.author if obj.comment_id else obj.poll.author
+        return PublicUserSerializer(author).data
+
     class Meta:
         model = Report
         fields = [
             "id",
             "reporter_id",
+            "reporter",
             "poll_id",
             "comment_id",
+            "poll_slug",
+            "poll_title",
+            "comment_text",
+            "target_user",
             "reason",
             "status",
             "reviewed_by",

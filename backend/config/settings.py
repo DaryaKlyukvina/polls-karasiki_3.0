@@ -85,7 +85,12 @@ REST_FRAMEWORK = {
         "rest_framework.throttling.AnonRateThrottle",
         "rest_framework.throttling.UserRateThrottle",
     ],
-    "DEFAULT_THROTTLE_RATES": {"anon": "300/min", "user": "600/min", "auth": "15/min"},
+    "DEFAULT_THROTTLE_RATES": {
+        "anon": os.environ.get("ANON_THROTTLE_RATE", "300/min"),
+        "user": os.environ.get("USER_THROTTLE_RATE", "600/min"),
+        # Для браузерных тестов лимит входа можно поднять: AUTH_THROTTLE_RATE=1000/min.
+        "auth": os.environ.get("AUTH_THROTTLE_RATE", "15/min"),
+    },
     "URL_FORMAT_OVERRIDE": None,
     "TEST_REQUEST_DEFAULT_FORMAT": "json",
 }
