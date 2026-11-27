@@ -43,7 +43,7 @@ export function AnswerFlow({ poll, initial, onDone, onCancel }: { poll: PollDeta
           </div>
           <div className="tile" style={{ background: "var(--tile-alt)" }}>
             <span className="label" style={{ color: "var(--tile-alt-muted)" }}>срок</span>
-            <span style={{ fontSize: 15, fontWeight: 800, lineHeight: 1.2, overflowWrap: "anywhere" }}>{deadline(poll)}</span>
+            <span style={{ fontSize: 15, fontWeight: 800, lineHeight: 1.2 }}>{poll.ends_at ? deadline(poll) : "без срока"}</span>
           </div>
         </div>
         <div className="card row" style={{ flexDirection: "row", fontSize: 14, color: "var(--muted)" }}>
