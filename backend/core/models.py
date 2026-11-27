@@ -144,7 +144,23 @@ class Poll(models.Model):
                 name="valid_poll_dates",
             ),
         ]
-        indexes = [models.Index(fields=["visibility", "status", "-created_at"])]
+        indexes = [
+            models.Index(fields=["visibility", "status", "-created_at"]),
+            # Каталог: публичные опубликованные опросы, сортировки «новые» и «популярные».
+            models.Index(
+                fields=["-created_at", "-id"],
+                condition=Q(visibility="public") & ~Q(status="draft"),
+                name="polls_catalog_new_idx",
+            ),
+            models.Index(
+                fields=["-responses_count", "-id"],
+                condition=Q(visibility="public") & ~Q(status="draft"),
+                name="polls_catalog_popular_idx",
+            ),
+            # Планировщик: только черновики со временем старта и активные со временем окончания.
+            models.Index(fields=["starts_at"], condition=Q(status="draft"), name="polls_due_start_idx"),
+            models.Index(fields=["ends_at"], condition=Q(status="active"), name="polls_due_end_idx"),
+        ]
 
 
 class Question(models.Model):
@@ -254,6 +270,8 @@ class Report(models.Model):
 
     class Meta:
         db_table = "reports"
+        # Очередь модерации: фильтр по статусу и новые сверху.
+        indexes = [models.Index(fields=["status", "-created_at", "-id"], name="reports_queue_idx")]
         constraints = [
             models.CheckConstraint(
                 condition=Q(poll__isnull=False, comment__isnull=True)

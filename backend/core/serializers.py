@@ -1,6 +1,7 @@
 from django.contrib.auth.password_validation import validate_password
 from django.core.exceptions import ValidationError as DjangoValidationError
 from django.db import transaction
+from django.db.models import Count
 from drf_spectacular.utils import extend_schema_field
 from rest_framework import serializers
 
@@ -24,10 +25,18 @@ class PublicUserSerializer(serializers.ModelSerializer):
 
 class ProfileSerializer(PublicUserSerializer):
     role = serializers.CharField(source="role.name")
-    polls_count = serializers.IntegerField(source="polls.count")
+    polls_count = serializers.SerializerMethodField()
     warnings_count = serializers.SerializerMethodField()
 
+    def get_polls_count(self, obj) -> int:
+        # В списках значение заранее посчитано аннотацией (без запроса на каждую строку).
+        value = getattr(obj, "polls_total", None)
+        return value if value is not None else obj.polls.count()
+
     def get_warnings_count(self, obj) -> int:
+        value = getattr(obj, "warnings_active", None)
+        if value is not None:
+            return value
         from .services import active_warning_count
 
         return active_warning_count(obj)
@@ -219,18 +228,41 @@ class PollSummarySerializer(serializers.ModelSerializer):
         value = getattr(obj, "questions_total", None)
         return value if value is not None else obj.questions.count()
 
+    def _top_options(self):
+        """Лидеры для всех карточек страницы одним запросом вместо запросов на каждую карточку."""
+        root = self.parent if isinstance(self.parent, serializers.ListSerializer) else self
+        cache = getattr(root, "_top_cache", None)
+        if cache is None:
+            items = root.instance if root is not self else [self.instance]
+            ids = [
+                p.pk
+                for p in items
+                if p.status == "finished" and p.responses_count and self.get_questions_count(p) == 1
+            ]
+            cache = {}
+            if ids:
+                rows = (
+                    Option.objects.filter(question__poll_id__in=ids)
+                    .annotate(votes=Count("answers"))
+                    .values("id", "text", "votes", "question__poll_id")
+                )
+                for row in rows:
+                    best = cache.get(row["question__poll_id"])
+                    if best is None or (row["votes"], -row["id"]) > (best["votes"], -best["id"]):
+                        cache[row["question__poll_id"]] = row
+            root._top_cache = cache
+        return cache
+
     @extend_schema_field(TopOptionSerializer(allow_null=True))
     def get_top_option(self, obj):
         # Итог в карточке показывается только у завершённого опроса из одного вопроса.
         if obj.status != "finished" or self.get_questions_count(obj) != 1:
             return None
-        from .services import results
-
-        options = results(obj)["questions"][0]["options"]
-        if not options or obj.responses_count == 0:
+        best = self._top_options().get(obj.pk)
+        if not best:
             return None
-        best = max(options, key=lambda o: (o["votes"], -o["id"]))
-        return {"text": best["text"], "votes": best["votes"], "percent": best["percent"]}
+        percent = round(best["votes"] / obj.responses_count * 100, 2)
+        return {"text": best["text"], "votes": best["votes"], "percent": percent}
 
     class Meta:
         model = Poll

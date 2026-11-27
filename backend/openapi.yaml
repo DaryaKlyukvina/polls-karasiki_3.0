@@ -3580,6 +3580,7 @@ components:
           type: boolean
         polls_count:
           type: integer
+          readOnly: true
         warnings_count:
           type: integer
           readOnly: true

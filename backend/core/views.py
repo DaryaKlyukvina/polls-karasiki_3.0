@@ -4,7 +4,7 @@ import uuid
 from django.core.files.base import ContentFile
 from django.core.files.storage import default_storage
 from django.db import IntegrityError, connection, transaction
-from django.db.models import Count, Q
+from django.db.models import Count, F, OuterRef, Q, Subquery, prefetch_related_objects
 from django.shortcuts import get_object_or_404
 from django.utils import timezone
 from drf_spectacular.utils import OpenApiParameter, OpenApiTypes, extend_schema
@@ -20,7 +20,7 @@ from rest_framework.views import APIView
 
 from . import serializers as S
 from .auth import PublicEndpointAuthentication, digest, issue_tokens, rotate_tokens
-from .models import Comment, CommentLike, Poll, Report, Role, User, Warning
+from .models import Ban, Comment, CommentLike, Poll, Report, Role, User, Warning
 from .services import (
     Conflict,
     ban_user_locked,
@@ -312,6 +312,8 @@ class PollView(APIView):
     def get(self, request, slug):
         poll = current_poll(slug)
         check_poll_access(poll, request)
+        # Вопросы с вариантами и автор загружаются заранее: 3 запроса вместо 1 + N вопросов.
+        prefetch_related_objects([poll], "questions__options", "author")
         return Response(S.PollDetailSerializer(poll, context={"request": request}).data)
 
     @extend_schema(request=S.PollInputSerializer, responses=S.PollDetailSerializer, tags=["Опросы"])
@@ -642,7 +644,24 @@ class AdminUsersView(AuthenticatedView):
     )
     def get(self, request):
         require_role(request, {"admin"})
-        queryset = User.objects.select_related("role")
+        last_unban = (
+            Ban.objects.filter(user=OuterRef("pk"), unbanned_at__isnull=False)
+            .order_by("-unbanned_at")
+            .values("unbanned_at")[:1]
+        )
+        # Счётчики опросов и действующих предупреждений считаются в одном запросе списка.
+        queryset = (
+            User.objects.select_related("role")
+            .annotate(last_unban=Subquery(last_unban))
+            .annotate(
+                polls_total=Count("polls", distinct=True),
+                warnings_active=Count(
+                    "warnings",
+                    filter=Q(last_unban__isnull=True) | Q(warnings__created_at__gt=F("last_unban")),
+                    distinct=True,
+                ),
+            )
+        )
         value = request.query_params.get("status", "all")
         if value == "banned":
             queryset = queryset.filter(is_banned=True)
