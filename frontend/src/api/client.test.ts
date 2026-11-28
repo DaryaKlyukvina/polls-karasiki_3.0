@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { api, ApiError, errorText, fieldErrors, getTokens, refreshTokens, setTokens } from "./client";
+import { api, ApiError, errorText, fieldErrors, getTokens, isAbort, refreshTokens, setTokens } from "./client";
 
 const json = (status: number, body: unknown) => new Response(body === undefined ? null : JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });
 
@@ -62,5 +62,33 @@ describe("токены и обновление сессии", () => {
     await api("/auth/login", { body: { email: "a@b.c", password: "x" }, auth: false });
     expect(new Headers(spy.mock.calls[0][1]?.headers).get("Authorization")).toBeNull();
     expect(spy.mock.calls[0][1]?.credentials).toBe("include");
+  });
+});
+
+describe("отмена устаревших запросов", () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  it("отменённый запрос не превращается в ошибку «Сервер недоступен»", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(
+        (_url: string, init: RequestInit) =>
+          new Promise((_, reject) => init.signal?.addEventListener("abort", () => reject(new DOMException("aborted", "AbortError")))),
+      ),
+    );
+    const controller = new AbortController();
+    const pending = api("/polls", { signal: controller.signal });
+    controller.abort();
+    const error = await pending.catch((e) => e);
+    expect(isAbort(error)).toBe(true);
+    expect(error).not.toBeInstanceOf(ApiError);
+  });
+
+  it("сетевой сбой без отмены по-прежнему даёт понятную ошибку", async () => {
+    vi.stubGlobal("fetch", vi.fn(async () => Promise.reject(new TypeError("Failed to fetch"))));
+    const error = (await api("/polls").catch((e) => e)) as ApiError;
+    expect(error).toBeInstanceOf(ApiError);
+    expect(error.status).toBe(0);
+    expect(isAbort(error)).toBe(false);
   });
 });
