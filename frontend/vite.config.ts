@@ -8,6 +8,20 @@ const target = process.env.API_TARGET ?? "http://localhost:18083";
 
 export default defineConfig({
   plugins: [react()],
+  build: {
+    rolldownOptions: {
+      output: {
+        // React и роутер меняются редко — отдельный файл остаётся в кэше браузера после обновлений приложения.
+        codeSplitting: {
+          groups: [
+            { name: "vendor", test: /node_modules[\\/](react|react-dom|react-router|react-router-dom|scheduler)[\\/]/ },
+            // Генератор QR — отдельный файл с понятным именем, грузится только в окне «Поделиться».
+            { name: "qrcode", test: /node_modules[\\/](qrcode|dijkstrajs|pngjs)[\\/]/ },
+          ],
+        },
+      },
+    },
+  },
   server: {
     port: 5173,
     proxy: {

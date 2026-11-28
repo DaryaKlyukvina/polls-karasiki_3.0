@@ -1,5 +1,4 @@
 import { useEffect, useState } from "react";
-import QRCode from "qrcode";
 import { Modal } from "./Modal";
 import { pollUrl } from "../lib/code";
 import { useToast } from "./Toast";
@@ -9,7 +8,15 @@ export function ShareModal({ slug, onClose }: { slug: string; onClose: () => voi
   const [qr, setQr] = useState("");
   const toast = useToast();
   useEffect(() => {
-    QRCode.toDataURL(url, { width: 480, margin: 1, color: { dark: "#2A2C33", light: "#FFFFFF" } }).then(setQr);
+    // Генератор QR подгружается при первом открытии окна «Поделиться».
+    let alive = true;
+    import("qrcode")
+      .then((QRCode) => QRCode.toDataURL(url, { width: 480, margin: 1, color: { dark: "#2A2C33", light: "#FFFFFF" } }))
+      .then((data) => alive && setQr(data))
+      .catch(() => {});
+    return () => {
+      alive = false;
+    };
   }, [url]);
   const copy = async () => {
     try {

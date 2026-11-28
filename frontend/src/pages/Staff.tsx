@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { Link } from "react-router-dom";
-import { api, ApiError } from "../api/client";
+import { api, ApiError, isAbort } from "../api/client";
 import type { BanItem, Page, Profile, Report, WarningItem } from "../api/types";
 import { useAuth } from "../auth/AuthContext";
 import { Header } from "../components/Layout";
@@ -19,7 +19,12 @@ export function Moderation() {
   const toast = useToast();
   const load = useCallback(() => {
     setItems(null);
-    api<Page<Report>>(`/moderation/reports?status=${status}&limit=100`).then((p) => setItems(p.items));
+    // При переключении вкладки статуса прошлый запрос отменяется и не перезапишет список.
+    const controller = new AbortController();
+    api<Page<Report>>(`/moderation/reports?status=${status}&limit=100`, { signal: controller.signal })
+      .then((p) => setItems(p.items))
+      .catch((e) => !isAbort(e) && setItems([]));
+    return () => controller.abort();
   }, [status]);
   useEffect(load, [load]);
 
@@ -140,7 +145,13 @@ export function AdminUsers() {
   const [open, setOpen] = useState<Profile | null>(null);
   const load = useCallback(() => {
     setItems(null);
-    api<Page<Profile>>(`/admin/users?status=${filter}&limit=100${query ? `&q=${encodeURIComponent(query)}` : ""}`).then((p) => setItems(p.items));
+    // Поиск или смена фильтра отменяет прошлый запрос: медленный ответ без поиска
+    // не должен прийти позже и подменить найденных пользователей.
+    const controller = new AbortController();
+    api<Page<Profile>>(`/admin/users?status=${filter}&limit=100${query ? `&q=${encodeURIComponent(query)}` : ""}`, { signal: controller.signal })
+      .then((p) => setItems(p.items))
+      .catch((e) => !isAbort(e) && setItems([]));
+    return () => controller.abort();
   }, [filter, query]);
   useEffect(load, [load]);
 

@@ -22,11 +22,20 @@ export function useLiveResults(slug: string, enabled: boolean, onStatus?: () => 
       api<Results>(`/polls/${slug}/results`)
         .then((r) => !closed && setResults(r))
         .catch(() => {});
+    // Запасной опрос сервера раз в 3 с, но не в фоновой вкладке: там запросы никто не увидит.
+    const pollTick = () => {
+      if (!document.hidden) fetchResults();
+    };
     const startPolling = () => {
       if (closed || timer) return;
       setMode("poll");
-      timer = window.setInterval(fetchResults, 3000);
+      timer = window.setInterval(pollTick, 3000);
     };
+    // Вернулись на вкладку — сразу подтягиваем свежие цифры, не дожидаясь следующего тика.
+    const onVisible = () => {
+      if (!document.hidden && timer) fetchResults();
+    };
+    document.addEventListener("visibilitychange", onVisible);
     const connect = () => {
       const proto = location.protocol === "https:" ? "wss" : "ws";
       const t = getTokens();
@@ -63,6 +72,7 @@ export function useLiveResults(slug: string, enabled: boolean, onStatus?: () => 
     return () => {
       closed = true;
       window.clearInterval(timer);
+      document.removeEventListener("visibilitychange", onVisible);
       socket?.close();
       setMode("off");
     };

@@ -99,7 +99,6 @@ export default function PollPage() {
           onCancel={poll.has_voted || isAuthor ? () => setAnswering(false) : undefined}
         />
       )}
-      {poll.status !== "draft" && showAnswer && <Comments poll={poll} />}
 
       {poll.status !== "draft" && !showAnswer && (
         <>
@@ -126,9 +125,10 @@ export default function PollPage() {
           )}
           <PollActions poll={poll} isAuthor={isAuthor} onRevote={() => setAnswering(true)} />
           {isAuthor && <AuthorPanel poll={poll} onChange={setPoll} />}
-          <Comments poll={poll} />
         </>
       )}
+      {/* Один экземпляр для обоих режимов: набранный текст не теряется, когда после голоса показываются итоги. */}
+      {poll.status !== "draft" && <Comments poll={poll} />}
     </main>
   );
 }

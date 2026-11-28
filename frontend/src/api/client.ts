@@ -129,7 +129,11 @@ export interface RequestOptions {
   form?: FormData;
   auth?: boolean; // false — не отправлять токен (вход, регистрация)
   raw?: boolean; // вернуть Response (файлы)
+  signal?: AbortSignal; // отмена запроса, ответ на который уже не нужен
 }
+
+/** Запрос отменён через AbortController — это не ошибка, показывать её не нужно. */
+export const isAbort = (e: unknown) => e instanceof DOMException && e.name === "AbortError";
 
 export async function api<T = unknown>(path: string, opts: RequestOptions = {}): Promise<T> {
   const doFetch = () => {
@@ -141,12 +145,14 @@ export async function api<T = unknown>(path: string, opts: RequestOptions = {}):
       credentials: "include",
       headers,
       body: opts.form ?? (opts.body !== undefined ? JSON.stringify(opts.body) : undefined),
+      signal: opts.signal,
     });
   };
   let response: Response;
   try {
     response = await doFetch();
-  } catch {
+  } catch (e) {
+    if (isAbort(e)) throw e;
     throw new ApiError(0, null, "Сервер недоступен. Проверьте подключение.");
   }
   if (response.status === 401 && opts.auth !== false && tokens?.refresh) {

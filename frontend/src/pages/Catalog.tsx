@@ -1,6 +1,6 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useSearchParams } from "react-router-dom";
-import { api, ApiError } from "../api/client";
+import { api, ApiError, isAbort } from "../api/client";
 import type { Page, PollSummary } from "../api/types";
 import { Header } from "../components/Layout";
 import { PollListItem } from "../components/PollCards";
@@ -19,22 +19,30 @@ export default function Catalog() {
   const [more, setMore] = useState(false);
   const [error, setError] = useState("");
 
+  // Смена фильтра или поиска отменяет ещё не пришедший ответ на прошлый запрос,
+  // чтобы он не перезаписал свежий список.
+  const abort = useRef<AbortController | null>(null);
   const load = async (offset: number) => {
+    if (offset === 0) abort.current?.abort();
+    const controller = offset === 0 ? new AbortController() : abort.current ?? new AbortController();
+    abort.current = controller;
     const qs = new URLSearchParams({ limit: String(LIMIT), offset: String(offset), sort });
     if (status) qs.set("status", status);
     if (q) qs.set("q", q);
     try {
-      const page = await api<Page<PollSummary>>(`/polls?${qs}`);
+      const page = await api<Page<PollSummary>>(`/polls?${qs}`, { signal: controller.signal });
       setItems((prev) => (offset ? [...(prev ?? []), ...page.items] : page.items));
       setTotal(page.total);
       setMore(page.has_more);
     } catch (e) {
+      if (isAbort(e)) return;
       setError(e instanceof ApiError ? e.message : "Ошибка загрузки");
     }
   };
   useEffect(() => {
     setItems(null);
     load(0);
+    return () => abort.current?.abort();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [status, sort, q]);
 

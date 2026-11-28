@@ -1,6 +1,5 @@
 import { useEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
-import jsQR from "jsqr";
 import { Modal } from "./Modal";
 import { extractCode } from "../lib/code";
 import { IconArrow, IconQr } from "./Icons";
@@ -51,14 +50,17 @@ export function QrScanner({ onCode }: { onCode: (code: string) => void }) {
     let frame = 0;
     const canvas = document.createElement("canvas");
     const ctx = canvas.getContext("2d", { willReadFrequently: true });
+    // Распознаватель QR (~130 КБ) грузится отдельным файлом, только когда открыта камера.
+    let decode: typeof import("jsqr").default | null = null;
+    import("jsqr").then((m) => (decode = m.default)).catch(() => setError("Не удалось загрузить сканер. Введите код вручную."));
     const tick = () => {
       const v = video.current;
-      if (v && ctx && v.readyState === v.HAVE_ENOUGH_DATA) {
+      if (decode && v && ctx && v.readyState === v.HAVE_ENOUGH_DATA) {
         canvas.width = v.videoWidth;
         canvas.height = v.videoHeight;
         ctx.drawImage(v, 0, 0);
         const img = ctx.getImageData(0, 0, canvas.width, canvas.height);
-        const found = jsQR(img.data, img.width, img.height);
+        const found = decode(img.data, img.width, img.height);
         const code = found && extractCode(found.data);
         if (code) {
           onCode(code);

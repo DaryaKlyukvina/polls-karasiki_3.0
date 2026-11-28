@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { Link, useParams, useSearchParams } from "react-router-dom";
-import { api, ApiError, setTokens } from "../api/client";
+import { api, ApiError, isAbort, setTokens } from "../api/client";
 import type { Page, PollSummary, Profile as ProfileT, PublicUser, Tokens, WarningItem } from "../api/types";
 import { isStaff, useAuth } from "../auth/AuthContext";
 import { Header } from "../components/Layout";
@@ -81,15 +81,20 @@ function MyPolls() {
 export function PollFeed({ path, empty, create }: { path: string; empty: string; create?: boolean }) {
   const [items, setItems] = useState<PollSummary[] | null>(null);
   const [more, setMore] = useState(false);
+  const signal = useRef<AbortSignal | undefined>(undefined);
   const load = async (offset: number) => {
     const sep = path.includes("?") ? "&" : "?";
-    const p = await api<Page<PollSummary>>(`${path}${sep}limit=10&offset=${offset}`);
+    const p = await api<Page<PollSummary>>(`${path}${sep}limit=10&offset=${offset}`, { signal: signal.current });
     setItems((prev) => (offset ? [...(prev ?? []), ...p.items] : p.items));
     setMore(p.has_more);
   };
   useEffect(() => {
+    // Переключение вкладки профиля отменяет загрузку прошлой ленты.
+    const controller = new AbortController();
+    signal.current = controller.signal;
     setItems(null);
-    load(0).catch(() => setItems([]));
+    load(0).catch((e) => !isAbort(e) && setItems([]));
+    return () => controller.abort();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [path]);
   if (items === null) return <Spinner />;

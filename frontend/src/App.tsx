@@ -1,15 +1,29 @@
 import { Navigate, Route, Routes, useLocation } from "react-router-dom";
-import type { ReactNode } from "react";
+import { lazy, Suspense, type ReactNode } from "react";
 import { isStaff, useAuth } from "./auth/AuthContext";
 import { Layout, Header } from "./components/Layout";
 import { Spinner } from "./components/Misc";
 import Home from "./pages/Home";
-import Catalog from "./pages/Catalog";
-import { Login, Register } from "./pages/Auth";
-import PollPage from "./pages/PollPage";
-import Constructor from "./pages/Constructor";
-import Profile, { PublicUserPage } from "./pages/Profile";
-import { AdminUsers, Moderation } from "./pages/Staff";
+
+// Главная входит в основной бандл, остальные страницы грузятся отдельными файлами при первом переходе.
+const Catalog = lazy(() => import("./pages/Catalog"));
+const Login = lazy(() => import("./pages/Auth").then((m) => ({ default: m.Login })));
+const Register = lazy(() => import("./pages/Auth").then((m) => ({ default: m.Register })));
+const PollPage = lazy(() => import("./pages/PollPage"));
+const Constructor = lazy(() => import("./pages/Constructor"));
+const Profile = lazy(() => import("./pages/Profile"));
+const PublicUserPage = lazy(() => import("./pages/Profile").then((m) => ({ default: m.PublicUserPage })));
+const Moderation = lazy(() => import("./pages/Staff").then((m) => ({ default: m.Moderation })));
+const AdminUsers = lazy(() => import("./pages/Staff").then((m) => ({ default: m.AdminUsers })));
+
+function PageLoading() {
+  return (
+    <main className="page">
+      <Header />
+      <Spinner />
+    </main>
+  );
+}
 import { Link } from "react-router-dom";
 
 function RequireAuth({ children, role }: { children: ReactNode; role?: "staff" | "admin" }) {
@@ -49,6 +63,7 @@ function NotFound() {
 
 export default function App() {
   return (
+    <Suspense fallback={<PageLoading />}>
     <Routes>
       <Route element={<Layout />}>
         <Route index element={<Home />} />
@@ -65,5 +80,6 @@ export default function App() {
         <Route path="*" element={<NotFound />} />
       </Route>
     </Routes>
+    </Suspense>
   );
 }

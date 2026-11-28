@@ -3,7 +3,8 @@ import { useTheme } from "../theme/ThemeContext";
 import { LOGO_CAT } from "../lib/cats";
 import { IconHome, IconList, IconMoon, IconPlus, IconQr, IconSun, IconUser } from "./Icons";
 import { CornerCat } from "./CornerCat";
-import { useState } from "react";
+import { Suspense, useState } from "react";
+import { Spinner } from "./Misc";
 import { CodeModal } from "./CodeModal";
 
 export function Header() {
@@ -26,7 +27,17 @@ export function Layout() {
   const loc = useLocation();
   return (
     <div className="app">
-      <Outlet />
+      {/* Пока грузится файл страницы, меню снизу остаётся на месте. */}
+      <Suspense
+        fallback={
+          <main className="page">
+            <Header />
+            <Spinner />
+          </main>
+        }
+      >
+        <Outlet />
+      </Suspense>
       <CornerCat />
       <div className="tabbar-wrap">
         <nav className="tabbar" aria-label="Основное меню">
